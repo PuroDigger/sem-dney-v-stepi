@@ -38,7 +38,7 @@ V — фонарик
 <button id="start">Начать</button></div>
 <div id="end" class="p"></div>
 <script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
-<script src="https://cdn.jsdelivr.net/npm/peerjs@1.5.4/dist/peerjs.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/mqtt@5.10.1/dist/mqtt.min.js"></script>
 <script>
 const T=THREE,$=id=>document.getElementById(id),V=(x,z,y=0)=>new T.Vector3(x,y,z),R=Math.random;
 const CONFIG={dayMinutes:10,days:7};
@@ -71,7 +71,9 @@ box(1.2,1,.1,0x1a2233,x-2,1.7,z+3.52);box(1.2,2.1,.1,0x3a2a1a,x+1.5,1.05,z+3.52)
 const n0=scene.children.length,s0=solids.length;[301,170,332,170,270,202,476,166,501,165,526,165,419,205,517,201,550,213,549,243,420,263,426,299,229,345,222,369,267,359,262,385,252,414,245,442,430,342,437,370,443,408,449,438,348,439,276,484,312,485,391,482,422,482,455,480,542,352,538,378,536,408,533,440].forEach((v,i,a)=>{if(i%2==0)house(20+(v-393)*.36,20+(a[i+1]-440)*.36,[0x999999,0x8a8f8a,0x9a9aa4][i/2%3])});const n1=scene.children.length,s1=solids.length;
 /* дом игрока: дверь на юг */
 const wm=mat(0xd9b98a,wood);
-[[20,16,8,.3],[16,20,.3,8],[30,20,.3,8],[27,16,6,.3],[27,24,6,.3],[24,17.5,.3,3],[24,22.5,.3,3],[17.6,24,3.2,.3],[22.4,24,3.2,.3]].forEach(w=>{box(w[2],3,w[3],wm,w[0],1.5,w[1]);solid(...w)});
+function glassM(){return new T.MeshPhongMaterial({color:0x99ccee,transparent:true,opacity:.18,depthWrite:false})}
+function winWall(x,z,len,wz,m,glass){const a=z-len/2,b=z+len/2;box(.3,3,wz-.7-a,m,x,1.5,(a+wz-.7)/2);box(.3,3,b-wz-.7,m,x,1.5,(b+wz+.7)/2);box(.3,1.15,1.4,m,x,.575,wz);box(.3,.75,1.4,m,x,2.625,wz);if(glass)box(.06,1.1,1.4,glassM(),x,1.7,wz)}
+[[20,16,8,.3],[16,20,.3,8],[30,20,.3,8],[27,16,6,.3],[27,24,6,.3],[24,17.5,.3,3],[24,22.5,.3,3],[17.6,24,3.2,.3],[22.4,24,3.2,.3]].forEach(w=>{if(w[3]==8&&(w[0]==16||w[0]==30))winWall(w[0],20,8,21,wm);else box(w[2],3,w[3],wm,w[0],1.5,w[1]);solid(...w)});
 box(14.4,.2,8.4,0x4a2c25,23,3.1,20);box(2.6,.5,1.3,0x6b2f2f,17.8,.3,17.2);box(1.4,.8,1.4,0x5b4630,22.5,.4,17.5);box(3,.05,2,0x74403a,20,.05,20.5);
 const hinge=new T.Group();hinge.position.set(19.2,0,24);scene.add(hinge);box(1.6,2.6,.15,0x3f2a18,.8,1.3,0,hinge);
 const doorSolid=solid(20,24,1.6,.3);let doorOpen=false;
@@ -217,10 +219,10 @@ B(1,.9,1,0xdddddd,23.2,23,.45);B(.8,.05,.8,0x222222,23.2,23,.93);B(1,2,.8,0xe8ee
 B(1.6,.1,1.1,0x7a5530,17.4,22,.8);B(.15,.8,.15,0x4a321c,17.4,22,.4);[16.5,18.3].forEach(x=>B(.5,.5,.5,0x5a3c22,x,22,.25));
 B(.15,1,2,0x335544,16.25,17.5,2);const PHONE=V(16.5,23);B(.2,.4,.4,0xbb1111,16.25,23,1.4);
 /* окна */
-const wins=[[16,14.7,17],[30,31.3,29]].map(([x,o,i])=>({p:V(x,21),out:V(o,21),in:V(i,21),glass:B(.36,1.1,1.4,0x88bbdd,x,21,1.7),boards:[]}));
+const wins=[[16,14.7,17],[30,31.3,29]].map(([x,o,i])=>({p:V(x,21),out:V(o,21),in:V(i,21),glass:B(.06,1.1,1.4,glassM(),x,21,1.7),boards:[]}));
 let locked=false,siege=0,hit=0;
 /* дом соседа */
-[[-30,26,8,.3],[-34,30,.3,8],[-26,30,.3,8],[-32.4,34,3.2,.3],[-27.6,34,3.2,.3]].forEach(w=>{B(w[2],3,w[3],0x6f7f99,w[0],w[1],1.5);solid(...w)});
+[[-30,26,8,.3],[-34,30,.3,8],[-26,30,.3,8],[-32.4,34,3.2,.3],[-27.6,34,3.2,.3]].forEach(w=>{if(w[3]==8)winWall(w[0],30,8,30,mat(0x6f7f99),true);else B(w[2],3,w[3],0x6f7f99,w[0],w[1],1.5);solid(...w)});
 B(8.4,.2,8.4,0x333344,-30,30,3.1);const mdoor=B(1.6,2.6,.15,0x223355,-30,34,1.3),mds=solid(-30,34,1.6,.3),MD=V(-30,35);
 B(2.4,.5,1.2,0x444455,-32,27,.3);B(1.4,.1,1,0x55402a,-28,31,.8);
 const chest=V(-27,27);B(1.2,.7,.8,0x3a2a15,-27,27,.35);
@@ -656,7 +658,7 @@ const w=go?Math.sin(f.ph)*.6:0;f.legs[0].rotation.x=w;f.legs[1].rotation.x=-w;f.
 /* === мультиплеер P2P (GitHub Pages), 4 дома, наблюдатель, деньги === */
 let net=null,netT=0,remoteTarget=false,lastDoor=false,lastLock=false,chat='',spec=0,slot=0;const others=new Map(),queue=[];
 const homes=[[241,483],[518,479],[451,166]].map(([px,py],i)=>{const x=20+(px-393)*.36,z=20+(py-440)*.36;
-[[x,z-3.5,8,.3],[x-4,z,.3,7],[x+4,z,.3,7],[x-2.4,z+3.5,3.2,.3],[x+2.4,z+3.5,3.2,.3]].forEach(w=>{B(w[2],3,w[3],0xc9a57a,w[0],w[1],1.5);solid(...w)});
+[[x,z-3.5,8,.3],[x-4,z,.3,7],[x+4,z,.3,7],[x-2.4,z+3.5,3.2,.3],[x+2.4,z+3.5,3.2,.3]].forEach(w=>{if(w[3]==7)winWall(w[0],z,7,z,mat(0xc9a57a),true);else B(w[2],3,w[3],0xc9a57a,w[0],w[1],1.5);solid(...w)});
 B(8.4,.2,7.4,0x3a4a2a,x,z,3.1);B(2.4,.5,1.2,0x6b2f2f,x-2.2,z-2.4,.3);B(.6,1,.6,0x3377cc,x+3,z-2.5,.5);sign('ИГРОК '+(i+2),x,z+3.7,3.4);
 const s=solid(x,z+3.5,1.6,.3);s.door=1;return{x,z,s,mesh:B(1.6,2.6,.15,0x3f2a18,x,z+3.5,1.3),open:false,lock:false,hit:0}});
 const setHome=(i,o,l)=>{const h=homes[i];if(!h)return;h.open=!!o;h.lock=!!l;h.hit=0;h.s.off=h.open;h.mesh.visible=!h.open};
@@ -665,8 +667,7 @@ const manH=maniac;maniac=function(dt){const p=man.s.position,old=p.clone();manH(
 homes.forEach((h,i)=>{if(h.open||Math.hypot(p.x-h.x,p.z-h.z-3.5)>1.2)return;if(h.lock&&(h.hit+=dt)<15){p.copy(old);if(R()<dt)noise(.2,.7,500)}else{setHome(i,true,false);queue.push({h:[i,1,0]})}})};
 /* связь */
 function drop(id){const o=others.get(id);if(o){scene.remove(o.s);others.delete(id)}}
-const cast=(m,skip)=>net.conns.forEach((c,id)=>{if(id!==skip&&c.open)c.send(m)});
-const out=m=>{if(net.host)cast(m);else if(net.conn&&net.conn.open)net.conn.send(m)};
+const cast=m=>{if(net&&net.mq.connected)net.mq.publish(net.topic,JSON.stringify(m))},out=cast;
 function apply(m){if(m.t=='leave')return drop(m.id);if(!Number.isFinite(m.x)||!Number.isFinite(m.z))return;
 let o=others.get(m.id);if(!o){const s=sprite(person('#c23b3b'),m.x,m.z);human(s,'#c23b3b',{hat:0x222222});others.set(m.id,o={s,id:m.id})}
 o.s.position.set(m.x,1.25,m.z);o.s.visible=!m.s;o.name=String(m.n).slice(0,16);o.slot=m.sl;
@@ -675,18 +676,28 @@ if(m.d){setDoor(!!m.d[0]);locked=!!m.d[1];lastDoor=doorOpen;lastLock=locked}
 if(m.h)setHome(...m.h);
 if(m.pay&&m.pay.to==net.id&&m.pay.sum>0&&m.pay.sum<=1000){P.money+=Math.floor(m.pay.sum);say(o.name+' передал тебе '+Math.floor(m.pay.sum)+' ₽')}
 if(m.w&&!net.host){const w=m.w;day=w.day;hour=w.hour;man.state=w.st;man.s.position.set(w.x,1.25,w.z);man.s.visible=w.v;man.s.material=w.a?faces.gun:faces.nice;mcar.g.position.set(w.cx,0,w.cz)}}
-function connect(){const room=$('n_room').value.trim();if(!room)return;if(!window.Peer)return say('Сеть не загрузилась. Обнови страницу.');
-const hid='semdney-'+Array.from(room,c=>c.charCodeAt(0).toString(36)).join('-');
-net={host:true,conns:new Map(),peer:new Peer(hid)};const n=net;
-n.peer.on('open',id=>{n.id=id;if(n.host){say('Комната создана. Друзья вводят: '+room);return}
-n.conn=n.peer.connect(hid,{reliable:true});n.conn.on('data',m=>{if(net!==n)return;if(m.t=='full')return say('Комната занята: уже 4 игрока.');
-if(m.t=='hello'){slot=m.slot;P.p.copy(spawnAt(slot));say('Ты в комнате. Твой дом №'+(slot+1));return}apply(m)});n.conn.on('close',()=>say('Хост вышел. Обнови страницу.'))});
-const wire=()=>n.peer.on('connection',c=>{c.on('open',()=>{if(n.conns.size>=3){c.send({t:'full'});return setTimeout(()=>c.close(),500)}
-const taken=[0,...[...n.conns.values()].map(x=>x.slot)];c.slot=[1,2,3].find(i=>!taken.includes(i));n.conns.set(c.peer,c);c.send({t:'hello',slot:c.slot})});
-c.on('data',m=>{if(!n.conns.has(c.peer))return;delete m.w;m.id=c.peer;delete m.t;apply(m);cast(m,c.peer)});
-c.on('close',()=>{n.conns.delete(c.peer);drop(c.peer);cast({t:'leave',id:c.peer})})});wire();
-n.peer.on('error',e=>{if(e.type=='unavailable-id'&&n.host){n.peer.destroy();n.host=false;n.peer=new Peer();
-n.peer.on('open',id=>{n.id=id;n.conn=n.peer.connect(hid,{reliable:true});n.conn.on('data',m=>{if(m.t=='full')return say('Комната занята: уже 4 игрока.');if(m.t=='hello'){slot=m.slot;P.p.copy(spawnAt(slot));return say('Ты в комнате. Твой дом №'+(slot+1))}apply(m)});n.conn.on('close',()=>say('Хост вышел. Обнови страницу.'))});n.peer.on('error',x=>say('Ошибка сети: '+x.type))}else say('Ошибка сети: '+e.type)})}
+const BROKERS=['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt'];
+function connect(){const room=$('n_room').value.trim();if(!room||net)return;if(!window.mqtt)return say('Сеть не загрузилась. Обнови страницу.');
+const me=Math.random().toString(36).slice(2,10),topic='semdney2/'+Array.from(room,c=>c.charCodeAt(0).toString(36)).join('-');
+const mq=mqtt.connect(BROKERS[+$('n_srv').value]||BROKERS[0],{connectTimeout:10000,reconnectPeriod:3000,will:{topic,payload:JSON.stringify({t:'leave',id:me}),qos:0,retain:false}});
+const n=net={id:null,host:false,mq,topic,seen:new Map(),since:0,hostId:null,hostT:0};
+const pub=m=>cast({...m,id:me});
+n.close=()=>{clearInterval(n.timer);pub({t:'leave'});mq.end()};
+mq.on('connect',()=>mq.subscribe(topic,err=>{if(err)return say('Сервер не пустил в комнату. Выбери другой.');if(!n.id){n.since=Date.now();pub({t:'join'})}}));
+mq.on('error',()=>say('Ошибка сервера. Обнови страницу и выбери другой.'));
+mq.on('offline',()=>say('Нет связи с сервером, переподключаюсь...'));
+mq.on('message',(_,data)=>{let m;try{m=JSON.parse(data)}catch(e){return}if(net!==n||!m||m.id===me||typeof m.id!='string')return;const now=Date.now();
+if(m.t=='leave'){n.seen.delete(m.id);if(m.id==n.hostId)n.hostT=0;return drop(m.id)}
+if(m.t=='join'){if(!n.host)return;let p=n.seen.get(m.id);if(!p){if(n.seen.size>=3)return pub({t:'full',to:m.id});const taken=[slot,...[...n.seen.values()].map(x=>x.slot)];p={slot:[0,1,2,3].find(i=>!taken.includes(i))};n.seen.set(m.id,p)}p.t=now;return pub({t:'hello',to:m.id,slot:p.slot})}
+if(m.t=='full'){if(m.to==me&&!n.id){say('Комната занята: уже 4 игрока.');n.close();net=null}return}
+if(m.t=='hello'){if(m.to==me&&!n.id){n.id=me;n.hostId=m.id;n.hostT=now;slot=m.slot;P.p.copy(spawnAt(slot));say('Ты в комнате. Твой дом №'+(slot+1))}return}
+if(m.t!='p'||!n.id)return;n.seen.set(m.id,{t:now,slot:m.sl});
+if(m.w){if(n.host&&m.id<me)n.host=false;if(n.host)delete m.w;else{n.hostId=m.id;n.hostT=now}}
+apply(m)});
+n.timer=setInterval(()=>{if(net!==n)return clearInterval(n.timer);const now=Date.now();if(!mq.connected)return;
+if(!n.id){if(!n.since)return;if(now-n.since<3500)return pub({t:'join'});n.id=me;n.host=true;return say('Комната создана. Друзья вводят: '+room+' (и тот же сервер)')}
+n.seen.forEach((p,id)=>{if(now-p.t>10000){n.seen.delete(id);drop(id)}});
+if(!n.host&&now-n.hostT>10000&&[...n.seen.keys()].every(id=>me<id)){n.host=true;say('Теперь ты хост комнаты.')}},1000)}
 const manN=maniac;maniac=function(dt){if(!net)return manN(dt);
 if(!net.host){if(!spec&&man.s.visible&&night()&&['CHASE','INVADE','APPROACH'].includes(man.state)&&sees(man.s.position,2.3))end(false,'Выстрел.');return}
 const mine=P.p,m=man.s.position;let t=mine;others.forEach(o=>{const p=o.s.position;if(o.s.visible&&Math.hypot(p.x-m.x,p.z-m.z)<Math.hypot(t.x-m.x,t.z-m.z))t=p});
@@ -694,7 +705,7 @@ remoteTarget=t!==mine;P.p=t;try{manN(dt)}finally{P.p=mine;remoteTarget=false}};
 /* смерть: наблюдатель, потом новый житель */
 const endN=end;end=function(w,why){if(remoteTarget&&!w||spec)return;
 if(net&&(!w||/разбил|умер|Ырка|Чупакабра|Забрали|Колодец|мухомор|Арест|Самосуд|Вооруж/.test(why))){spec=15;P.ride=null;P.p.set(230,0,230);noise(1,1,3000);return say('Ты погиб: '+why.replace('КОНЦОВКА ',''))}
-endN(w,why);if(!running&&net){net.peer.destroy();net=null}};
+endN(w,why);if(!running&&net){net.close();net=null}};
 function reborn(){const taken=[...others.values()].map(o=>o.slot),free=[0,1,2,3].filter(i=>!taken.includes(i));slot=free.find(i=>i!=slot)??free[0]??slot;
 P.p.copy(spawnAt(slot));Object.assign(P,{hp:100,sat:100,hyd:100,money:20,food:0,water:1,crack:0,cush:0,gun:0,sel:0});say('Ты теперь '+pick(['Витя','Нина','Сергей','Тамара','Паша'])+', новый житель. Дом №'+(slot+1))}
 const actN=action;action=function(){if(spec)return;if(P.ride)return actN();
@@ -719,7 +730,7 @@ if(doorOpen!=lastDoor||locked!=lastLock){lastDoor=doorOpen;lastLock=locked;m.d=[
 if(net.host){const p=man.s.position,c=mcar.g.position;m.w={day,hour,st:man.state,x:p.x,z:p.z,v:man.s.visible,a:man.s.material==faces.gun,cx:c.x,cz:c.z}}
 out(m)};
 $('c_clean').checked=true;
-$('start').insertAdjacentHTML('beforebegin','<label>Имя <input id="n_name" maxlength="16" value="Игрок"></label>\n<label>Комната <input id="n_room" maxlength="20" placeholder="пусто = играть одному"></label>\nB — передать деньги, Enter — чат\n');$('start').addEventListener('click',connect);
+$('start').insertAdjacentHTML('beforebegin','<label>Имя <input id="n_name" maxlength="16" value="Игрок"></label>\n<label>Комната <input id="n_room" maxlength="20" placeholder="пусто = играть одному"></label>\n<label>Сервер <select id="n_srv"><option value="0">1</option><option value="1">2</option></select></label>\nB — передать деньги, Enter — чат\n');$('start').addEventListener('click',connect);
 const ng=$('noise').getContext('2d'),img=ng.createImageData(160,120);let last=0;
 function loop(t){const dt=Math.min(.05,(t-last)/1000);last=t;if(running)update(dt);
 for(let i=0;i<img.data.length;i+=4){img.data[i]=img.data[i+1]=img.data[i+2]=R()*255;img.data[i+3]=255}ng.putImageData(img,0,0);
