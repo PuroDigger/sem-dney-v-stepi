@@ -677,27 +677,59 @@ if(m.h)setHome(...m.h);
 if(m.pay&&m.pay.to==net.id&&m.pay.sum>0&&m.pay.sum<=1000){P.money+=Math.floor(m.pay.sum);say(o.name+' передал тебе '+Math.floor(m.pay.sum)+' ₽')}
 if(m.w&&!net.host){const w=m.w;day=w.day;hour=w.hour;man.state=w.st;man.s.position.set(w.x,1.25,w.z);man.s.visible=w.v;man.s.material=w.a?faces.gun:faces.nice;mcar.g.position.set(w.cx,0,w.cz)}}
 const BROKERS=['wss://broker.emqx.io:8084/mqtt','wss://broker.hivemq.com:8884/mqtt'];
-function connect(){const room=$('n_room').value.trim();if(!room||net)return;if(!window.mqtt)return say('Сеть не загрузилась. Обнови страницу.');
-const me=Math.random().toString(36).slice(2,10),topic='semdney2/'+Array.from(room,c=>c.charCodeAt(0).toString(36)).join('-');
-const mq=mqtt.connect(BROKERS[+$('n_srv').value]||BROKERS[0],{connectTimeout:10000,reconnectPeriod:3000,will:{topic,payload:JSON.stringify({t:'leave',id:me}),qos:0,retain:false}});
-const n=net={id:null,host:false,mq,topic,seen:new Map(),since:0,hostId:null,hostT:0};
+const ROOM_DIRECTORY='semdney2/lobby/v1/',BROKER_NAMES=['EMQX','HiveMQ'];
+const roomListings=new Map(),lobbyClients=[],lobbyState=['подключается','подключается'];let pendingSession=null;
+function renderRoomList(){
+const select=$('n_rooms'),current=select.value,rooms=[...roomListings.values()].filter(r=>Date.now()-r.updated<20000).sort((a,b)=>a.name.localeCompare(b.name));
+select.replaceChildren();
+if(!rooms.length){const option=document.createElement('option');option.value='';option.textContent='Пока нет открытых комнат';select.append(option)}
+rooms.forEach(r=>{const option=document.createElement('option');option.value=`${r.broker}|${r.room}`;option.textContent=`${r.name} — ${r.players}/4 · ${BROKER_NAMES[r.broker]}`;select.append(option)});
+if(rooms.some(r=>`${r.broker}|${r.room}`===current))select.value=current;
+$('lobby_status').textContent=`Комнат онлайн: ${rooms.length}. ${BROKER_NAMES.map((n,i)=>`${n}: ${lobbyState[i]}`).join(' · ')}`
+}
+function startRoomDirectory(){
+if(!window.mqtt){$('lobby_status').textContent='Сеть не загрузилась; список комнат недоступен.';return}
+BROKERS.forEach((url,broker)=>{let client;try{client=mqtt.connect(url,{connectTimeout:8000,reconnectPeriod:5000,clientId:`steppe-list-${Math.random().toString(36).slice(2,12)}`})}catch(e){return}
+lobbyClients[broker]=client;
+client.on('connect',()=>{lobbyState[broker]='в сети';renderRoomList();client.subscribe(ROOM_DIRECTORY+'+',{qos:0},err=>{if(err){lobbyState[broker]='ошибка списка';renderRoomList()}})});
+client.on('message',(topic,payload)=>{if(!topic.startsWith(ROOM_DIRECTORY))return;const room=topic.slice(ROOM_DIRECTORY.length),key=`${broker}|${room}`;
+if(!/^[a-z0-9-]{8,40}$/.test(room)||payload.length>2048)return;
+if(!payload.length){roomListings.delete(key);renderRoomList();return}
+let item;try{item=JSON.parse(payload.toString())}catch(e){return}
+if(!item||item.room!==room||typeof item.name!=='string'||!Number.isInteger(item.players)||item.players<1||item.players>4||!Number.isFinite(item.updated))return;
+if(Date.now()-item.updated>20000){roomListings.delete(key);client.publish(topic,'',{qos:0,retain:true});renderRoomList();return}
+roomListings.set(key,{room,name:item.name.slice(0,40),players:item.players,updated:item.updated,broker});renderRoomList()});
+client.on('error',()=>{lobbyState[broker]='недоступен';renderRoomList()});
+client.on('offline',()=>{lobbyState[broker]='нет связи';[...roomListings.keys()].filter(k=>k.startsWith(`${broker}|`)).forEach(k=>roomListings.delete(k));renderRoomList()})});
+setInterval(()=>{const now=Date.now();roomListings.forEach((r,key)=>{if(now-r.updated>20000){roomListings.delete(key);lobbyClients[r.broker]?.publish(ROOM_DIRECTORY+r.room,'',{qos:0,retain:true})}});renderRoomList()},5000);
+renderRoomList()
+}
+function connect(){const session=pendingSession;pendingSession=null;if(!session||net)return;if(!window.mqtt)return say('Сеть не загрузилась. Обнови страницу.');
+const {room,name,broker,host}=session,me=Math.random().toString(36).slice(2,10),topic='semdney2/'+Array.from(room,c=>c.charCodeAt(0).toString(36)).join('-'),directoryTopic=ROOM_DIRECTORY+room;
+const will=host?{topic:directoryTopic,payload:'',qos:0,retain:true}:{topic,payload:JSON.stringify({t:'leave',id:me}),qos:0,retain:false};
+const mq=mqtt.connect(BROKERS[broker]||BROKERS[0],{connectTimeout:10000,reconnectPeriod:3000,will});
+const n=net={id:null,host,mq,topic,room,name,broker,directoryTopic,seen:new Map(),since:0,hostId:null,hostT:0,lastListing:0};
 const pub=m=>cast({...m,id:me});
-n.close=()=>{clearInterval(n.timer);pub({t:'leave'});mq.end()};
-mq.on('connect',()=>mq.subscribe(topic,err=>{if(err)return say('Сервер не пустил в комнату. Выбери другой.');if(!n.id){n.since=Date.now();pub({t:'join'})}}));
-mq.on('error',()=>say('Ошибка сервера. Обнови страницу и выбери другой.'));
+const publishListing=()=>{if(!n.host||!mq.connected)return;const updated=Date.now();mq.publish(directoryTopic,JSON.stringify({room,name,players:Math.min(4,1+n.seen.size),updated}),{qos:0,retain:true});n.lastListing=updated};
+const removeListing=()=>{if(n.host&&mq.connected)mq.publish(directoryTopic,'',{qos:0,retain:true})};
+n.close=()=>{clearInterval(n.timer);removeListing();pub({t:'leave'});mq.end()};
+mq.on('connect',()=>mq.subscribe(topic,err=>{if(err)return say('Сервер не пустил в комнату. Выбери другую комнату.');
+if(!n.id){n.since=Date.now();if(n.host){n.id=me;publishListing();say('Комната «'+name+'» создана. Она появится в списке.')}else pub({t:'join'})}}));
+mq.on('error',()=>say('Ошибка подключения к серверу. Проверь интернет или выбери другой сервер.'));
 mq.on('offline',()=>say('Нет связи с сервером, переподключаюсь...'));
 mq.on('message',(_,data)=>{let m;try{m=JSON.parse(data)}catch(e){return}if(net!==n||!m||m.id===me||typeof m.id!='string')return;const now=Date.now();
-if(m.t=='leave'){n.seen.delete(m.id);if(m.id==n.hostId)n.hostT=0;return drop(m.id)}
-if(m.t=='join'){if(!n.host)return;let p=n.seen.get(m.id);if(!p){if(n.seen.size>=3)return pub({t:'full',to:m.id});const taken=[slot,...[...n.seen.values()].map(x=>x.slot)];p={slot:[0,1,2,3].find(i=>!taken.includes(i))};n.seen.set(m.id,p)}p.t=now;return pub({t:'hello',to:m.id,slot:p.slot})}
-if(m.t=='full'){if(m.to==me&&!n.id){say('Комната занята: уже 4 игрока.');n.close();net=null}return}
-if(m.t=='hello'){if(m.to==me&&!n.id){n.id=me;n.hostId=m.id;n.hostT=now;slot=m.slot;P.p.copy(spawnAt(slot));say('Ты в комнате. Твой дом №'+(slot+1))}return}
+if(m.t=='leave'){n.seen.delete(m.id);if(m.id==n.hostId)n.hostT=0;if(n.host)publishListing();return drop(m.id)}
+if(m.t=='join'){if(!n.host)return;let p=n.seen.get(m.id);if(!p){if(n.seen.size>=3)return pub({t:'full',to:m.id});const taken=[slot,...[...n.seen.values()].map(x=>x.slot)];p={slot:[0,1,2,3].find(i=>!taken.includes(i))};n.seen.set(m.id,p)}p.t=now;publishListing();return pub({t:'hello',to:m.id,slot:p.slot})}
+if(m.t=='full'){if(m.to==me&&!n.id){say('Комната заполнена. Выбери другую.');n.close();net=null}return}
+if(m.t=='hello'){if(m.to==me&&!n.id){n.id=me;n.hostId=m.id;n.hostT=now;slot=m.slot;P.p.copy(spawnAt(slot));say('Подключился к «'+name+'». Игроков: '+(n.seen.size+2))}return}
 if(m.t!='p'||!n.id)return;n.seen.set(m.id,{t:now,slot:m.sl});
-if(m.w){if(n.host&&m.id<me)n.host=false;if(n.host)delete m.w;else{n.hostId=m.id;n.hostT=now}}
+if(m.w){if(n.host&&m.id<me){n.host=false;removeListing()}if(n.host)delete m.w;else{n.hostId=m.id;n.hostT=now}}
 apply(m)});
 n.timer=setInterval(()=>{if(net!==n)return clearInterval(n.timer);const now=Date.now();if(!mq.connected)return;
-if(!n.id){if(!n.since)return;if(now-n.since<3500)return pub({t:'join'});n.id=me;n.host=true;return say('Комната создана. Друзья вводят: '+room+' (и тот же сервер)')}
+if(!n.id){if(!n.since)return;if(now-n.since>10000){say('Комната не отвечает. Обнови список и попробуй другую.');n.close();net=null}return}
 n.seen.forEach((p,id)=>{if(now-p.t>10000){n.seen.delete(id);drop(id)}});
-if(!n.host&&now-n.hostT>10000&&[...n.seen.keys()].every(id=>me<id)){n.host=true;say('Теперь ты хост комнаты.')}},1000)}
+if(n.host&&now-n.lastListing>5000)publishListing();
+if(!n.host&&now-n.hostT>10000&&[...n.seen.keys()].every(id=>me<id)){n.host=true;publishListing();say('Теперь ты хост комнаты «'+name+'».')}},1000)}
 const manN=maniac;maniac=function(dt){if(!net)return manN(dt);
 if(!net.host){if(!spec&&man.s.visible&&night()&&['CHASE','INVADE','APPROACH'].includes(man.state)&&sees(man.s.position,2.3))end(false,'Выстрел.');return}
 const mine=P.p,m=man.s.position;let t=mine;others.forEach(o=>{const p=o.s.position;if(o.s.visible&&Math.hypot(p.x-m.x,p.z-m.z)<Math.hypot(t.x-m.x,t.z-m.z))t=p});
@@ -730,7 +762,13 @@ if(doorOpen!=lastDoor||locked!=lastLock){lastDoor=doorOpen;lastLock=locked;m.d=[
 if(net.host){const p=man.s.position,c=mcar.g.position;m.w={day,hour,st:man.state,x:p.x,z:p.z,v:man.s.visible,a:man.s.material==faces.gun,cx:c.x,cz:c.z}}
 out(m)};
 $('c_clean').checked=true;
-$('start').insertAdjacentHTML('beforebegin','<label>Имя <input id="n_name" maxlength="16" value="Игрок"></label>\n<label>Комната <input id="n_room" maxlength="20" placeholder="пусто = играть одному"></label>\n<label>Сервер <select id="n_srv"><option value="0">1</option><option value="1">2</option></select></label>\nB — передать деньги, Enter — чат\n');$('start').addEventListener('click',connect);
+$('start').insertAdjacentHTML('beforebegin','<label>Имя игрока <input id="n_name" maxlength="16" value="Игрок"></label>\n<label>Название новой комнаты <input id="n_roomname" maxlength="40" placeholder="Например, Вечерняя степь"></label>\n<label>Сервер для новой комнаты <select id="n_srv"><option value="0">EMQX</option><option value="1">HiveMQ</option></select></label>\n<label>Комнаты онлайн <select id="n_rooms" size="4" style="display:block;width:100%;margin:6px 0"></select></label>\n<div id="lobby_status">Загружаю список комнат...</div>\n<button id="host_room" type="button">Создать комнату</button> <button id="join_room" type="button">Войти в выбранную</button><br>\nB — передать деньги, Enter — чат\n');$('start').textContent='Играть одному';$('start').addEventListener('click',connect);
+$('host_room').onclick=()=>{const name=$('n_roomname').value.trim().slice(0,40);if(!name){$('lobby_status').textContent='Введи название комнаты.';return}
+pendingSession={host:true,room:'room-'+Math.random().toString(36).slice(2,12),name,broker:+$('n_srv').value};$('start').click()};
+$('join_room').onclick=()=>{const [broker,room]= $('n_rooms').value.split('|'),listing=roomListings.get(`${broker}|${room}`);
+if(!listing){$('lobby_status').textContent='Сначала выбери комнату из списка.';return}
+pendingSession={host:false,room,name:listing.name,broker:+broker};$('start').click()};
+startRoomDirectory();
 const ng=$('noise').getContext('2d'),img=ng.createImageData(160,120);let last=0;
 function loop(t){const dt=Math.min(.05,(t-last)/1000);last=t;if(running)update(dt);
 for(let i=0;i<img.data.length;i+=4){img.data[i]=img.data[i+1]=img.data[i+2]=R()*255;img.data[i+3]=255}ng.putImageData(img,0,0);
